@@ -39,6 +39,8 @@ Bot completo para servidores de Discord desenvolvido em Python (`discord.py`), i
 * `/punish <membro> <minutos>` — Prende o membro em canal disciplinar com sirene policial.
 * `/free <membro>` — Liberta o membro e o retorna ao canal de origem.
 * `/stroll <membro>` — Faz o membro passear temporariamente pelos canais de voz.
+* `/fofoca <mensagem>` — Plantão anônimo falado na call mais cheia.
+* `/confissao [mensagem]` — Envia uma confissão 100% anônima no chat configurado (também funciona enviando qualquer mensagem direto no privado/DM do bot, com limite de caracteres e cooldown de 15 minutos por usuário).
 * `/commands` — Guia completo de todos os comandos disponíveis.
 
 ---
@@ -83,6 +85,9 @@ PRISAO_CHANNEL_ID=
 | `GUILD_IDS` | IDs dos servidores para registrar comandos slash | Opcional |
 | `STARTUP_CHANNEL_ID` | Canal de texto para mensagem de inicialização | Opcional |
 | `PRISAO_CHANNEL_ID` | Canal de voz de detenção do comando `/punish` | Opcional |
+| `CONFISSAO_CHANNEL_ID` | Canal de texto onde as confissões anônimas são postadas (padrão: `STARTUP_CHANNEL_ID`) | Opcional |
+| `CONFISSAO_COOLDOWN_MINUTES` | Tempo mínimo em minutos entre confissões do mesmo usuário | `15` |
+| `CONFISSAO_MAX_CHARS` | Limite máximo de caracteres por confissão anônima | `800` |
 | `WHISPER_BACKEND` | Motor de transcrição (`auto`, `vulkan` ou `faster-whisper`) | `auto` |
 | `WHISPER_SERVER_URL` | Endpoint do container `whisper.cpp` Vulkan (automático no Docker Compose) | `http://whisper:8080` (Docker) |
 | `WHISPER_MODEL` | Modelo local (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) | `small` |
@@ -173,6 +178,7 @@ O bot estará online no Discord e o painel de senhas acessível em `http://local
     ├── exs.json              # Banco de questões de maratona locais
     ├── text_to_speech.py     # Conversão de texto para áudio (gTTS)
     ├── Models/
+    │   ├── ConfessionManager.py  # Sistema de confissões anônimas via DM, /confissao e modal
     │   ├── VoiceManager.py       # Gerenciador unificado de voz + recepção DAVE (E2EE)
     │   ├── WhisperTranscriber.py # Motor local faster-whisper (GPU CUDA / fallback CPU)
     │   ├── VoiceTranscriber.py   # Sink por usuário, VAD/silêncio, loteamento e exportação

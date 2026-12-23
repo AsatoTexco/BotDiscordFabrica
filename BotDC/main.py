@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from exs import get_conselho, random_ex, random_joke
 from ias import generate_chatGPT
+from Models.ConfessionManager import ConfessionManager, ConfessionModal, ConfessionView, _format_remaining
 from Models.Dj import Dj
 from Models.VoiceManager import VoiceManager
 from Models.VoiceTranscriber import TranscriberPanelView, VoiceTranscriberManager
@@ -90,10 +91,20 @@ transcriber = VoiceTranscriberManager(
     voice_manager=voice_manager,
     summary_generator=generate_chatGPT,
 )
+confession_manager = ConfessionManager(
+    bot=bot,
+    fallback_channel_id_getter=get_startup_channel_id,
+)
+_persistent_views_registered = False
 
 
 @bot.event
 async def on_ready():
+    global _persistent_views_registered
+    if not _persistent_views_registered:
+        bot.add_view(ConfessionView(confession_manager))
+        _persistent_views_registered = True
+
     guild_ids = get_guild_ids()
     for gid in guild_ids:
         guild_obj = discord.Object(id=gid)
@@ -126,6 +137,15 @@ async def on_ready():
             state="Online e pronto!",
         ),
     )
+
+
+@bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot:
+        return
+    # Mensagens no privado (DM) do bot funcionam exclusivamente como confessionário anônimo
+    if message.guild is None:
+        await confession_manager.handle_dm_message(message)
 
 
 @bot.event
@@ -208,6 +228,7 @@ async def commands_cmd(interaction: discord.Interaction):
             "• `/roleta` — Roleta russa entre os membros da call atual\n"
             "• `/roast <alvo>` — IA cria uma zoeira e lê no canal de voz\n"
             "• `/fofoca <mensagem>` — Plantão anônimo falado na call mais cheia\n"
+            "• `/confissao [mensagem]` — Envia uma confissão 100% anônima no chat (também funciona mandando DM no privado do bot!)\n"
             "• `/duelo <oponente>` — X1 de D20 valendo 1 minuto de prisão"
         ),
         inline=False,
@@ -986,6 +1007,36 @@ async def roast(interaction: discord.Interaction, alvo: discord.Member):
     canal = obter_canal_voz_ativo(interaction, alvo_real)
     if canal and interaction.guild:
         await falar_no_canal(interaction.guild, canal, zoeira)
+
+
+@tree.command(
+    name="confissao",
+    description="Envia uma confissão 100% anônima no chat do servidor (também funciona no privado do bot!)",
+)
+@app_commands.describe(
+    mensagem="Texto da confissão (opcional — se deixar vazio, abre uma janela privada para escrever)",
+)
+async def confissao(interaction: discord.Interaction, mensagem: str | None = None):
+    if mensagem is not None and mensagem.strip():
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        _, feedback = await confession_manager.submit_confession(
+            user=interaction.user,
+            raw_text=mensagem,
+        )
+        await interaction.followup.send(feedback, ephemeral=True)
+        return
+
+    remaining = confession_manager.get_cooldown_remaining(interaction.user.id)
+    if remaining > 0:
+        await interaction.response.send_message(
+            f"⏳ Calma lá! Você já enviou uma confissão recentemente.\n"
+            f"Aguarde **{_format_remaining(remaining)}** para enviar outra "
+            f"(intervalo de **{confession_manager.get_cooldown_minutes()} min**).",
+            ephemeral=True,
+        )
+        return
+
+    await interaction.response.send_modal(ConfessionModal(confession_manager))
 
 
 @tree.command(name="fofoca", description="Envia um plantão de fofoca anônimo falado na call mais cheia!")
