@@ -6,13 +6,14 @@ Bot completo para servidores de Discord desenvolvido em Python (`discord.py`), i
 
 ## 🚀 Funcionalidades
 
-### 🎙️ Transcrição de Voz em Tempo Real (Whisper Local)
-* `/transcrever iniciar [canal_texto] [idioma] [anunciar]` — Entra na sua call (com suporte ao protocolo DAVE E2EE do Discord) e transcreve em tempo real tudo o que cada membro fala, identificando o autor.
-* `/transcrever parar` — Encerra a escuta e desconecta o bot (ou mantém o bot conectado caso haja música tocando).
-* `/transcrever status` — Mostra modelo carregado, dispositivo (`CUDA` ou `CPU`), latência e estatísticas da sessão.
-* `/transcrever exportar` — Exporta o histórico completo da call em um arquivo `.txt` com horários.
-* `/transcrever resumo` — Gera um resumo inteligente da call usando IA.
-* **Controles Interativos:** Botões no painel da sessão (⏹ Parar, 📄 Exportar .txt, 🧠 Resumir Call) e encerramento automático caso todos saiam da call.
+### 🎙️ Transcrição de Voz (Whisper Local — Modo Silencioso)
+* `/transcrever` — Abre o **painel unificado interativo** com todos os controles em um único lugar (não escreve mensagens no chat automaticamente):
+  * **🌐 Seletor de Idioma:** Português (`pt`), Inglês (`en`), Espanhol (`es`) ou Automático (`auto`).
+  * **🎙️ Iniciar / ⏹ Parar / 🔄 Atualizar:** Entra na sua call (com suporte ao protocolo DAVE E2EE), transcreve silenciosamente em memória e mostra estatísticas ao vivo (modelo, hardware, latência, duração, falas e tamanho estimado).
+  * **💬 Ver Últimas:** Exibe as últimas falas captadas de forma privada (ephemeral).
+  * **📄 Exportar .txt:** Exporta o histórico completo em `.txt` UTF-8 (com compactação automática em `.zip` ou divisão em partes caso um arquivo extremo exceda o limite de upload do servidor).
+  * **🧠 Resumir Call:** Gera resumo inteligente com IA (com resumo hierárquico em blocos para calls longas de várias horas).
+  * Encerramento automático após 15 s caso todos saiam da call.
 
 ### 🎵 Sistema de Música (YouTube)
 * `/play <busca ou link>` — Busca no YouTube, adiciona à fila e toca no canal de voz.

@@ -186,7 +186,7 @@ class Dj:
                 await self._reply(
                     interaction,
                     f"🎙️ Estou transcrevendo a call **{ch_name}** no momento. "
-                    f"Entre nessa call para tocar música junto ou use `/transcrever parar` primeiro.",
+                    f"Entre nessa call para tocar música junto ou abra `/transcrever` e clique em **Parar** primeiro.",
                 )
                 return
 
@@ -385,7 +385,7 @@ class Dj:
                 await self._reply(
                     interaction,
                     f"🎙️ Estou transcrevendo a call **{ch_name}** no momento. "
-                    f"Entre nessa call para tocar música junto ou use `/transcrever parar` primeiro.",
+                    f"Entre nessa call para tocar música junto ou abra `/transcrever` e clique em **Parar** primeiro.",
                 )
                 return
 

@@ -1,5 +1,4 @@
 import asyncio
-import io
 import os
 import random
 import time
@@ -13,7 +12,7 @@ from exs import get_conselho, random_ex, random_joke
 from ias import generate_chatGPT
 from Models.Dj import Dj
 from Models.VoiceManager import VoiceManager
-from Models.VoiceTranscriber import TranscriberControlView, VoiceTranscriberManager
+from Models.VoiceTranscriber import TranscriberPanelView, VoiceTranscriberManager
 from password_manager import start_password_manager_server
 from text_to_speech import gerar_audios_tts, text_to_speech
 
@@ -171,11 +170,8 @@ async def commands_cmd(interaction: discord.Interaction):
     embed.add_field(
         name="🎙️ Transcrição de Voz (Whisper Local)",
         value=(
-            "• `/transcrever iniciar` — Entra na call e escreve tudo que os membros falam em tempo real\n"
-            "• `/transcrever parar` — Encerra a transcrição e desconecta o bot (se não houver música)\n"
-            "• `/transcrever status` — Mostra o modelo Whisper local, GPU/CPU, latência e estatísticas\n"
-            "• `/transcrever exportar` — Gera e envia a transcrição completa da call em `.txt`\n"
-            "• `/transcrever resumo` — Usa IA para resumir os principais pontos falados na call"
+            "• `/transcrever` — Abre o painel unificado com todas as opções em um só lugar "
+            "(**Iniciar** em modo silencioso, **Parar**, **Trocar Idioma**, **Ver Últimas**, **Exportar .txt/.zip** e **Resumir Call com IA**)"
         ),
         inline=False,
     )
@@ -326,206 +322,21 @@ async def connectVoice(interaction: discord.Interaction):
     return vc
 
 
-transcrever_group = app_commands.Group(
+@tree.command(
     name="transcrever",
-    description="Capta a voz da call e transcreve em tempo real usando Whisper local 🎙️",
+    description="Abre o painel completo de transcrição de voz local (Iniciar, Parar, Últimas, Exportar, Resumo)",
 )
-
-
-@transcrever_group.command(
-    name="iniciar",
-    description="Entra na sua call e escreve no chat tudo o que os membros falarem (Whisper local)",
-)
-@app_commands.describe(
-    canal_texto="Canal de texto onde o bot vai escrever as falas (padrão: canal atual)",
-    idioma="Idioma principal da transcrição (padrão: configuração WHISPER_LANGUAGE)",
-    anunciar="Anuncia na call por voz (TTS) que a transcrição foi ativada",
-)
-@app_commands.choices(
-    idioma=[
-        app_commands.Choice(name="Português (pt)", value="pt"),
-        app_commands.Choice(name="Inglês (en)", value="en"),
-        app_commands.Choice(name="Espanhol (es)", value="es"),
-        app_commands.Choice(name="Detectar automaticamente (auto)", value="auto"),
-    ]
-)
-async def transcrever_iniciar(
-    interaction: discord.Interaction,
-    canal_texto: discord.TextChannel | None = None,
-    idioma: app_commands.Choice[str] | None = None,
-    anunciar: bool = True,
-):
+async def transcrever_cmd(interaction: discord.Interaction):
     if not interaction.guild:
-        await interaction.response.send_message("Este comando só pode ser usado dentro de um servidor.", ephemeral=True)
-        return
-
-    if not interaction.user.voice or not interaction.user.voice.channel:
         await interaction.response.send_message(
-            "Entre primeiro em um canal de voz para eu iniciar a transcrição! 🎙️",
+            "Este comando só pode ser utilizado dentro de um servidor.",
             ephemeral=True,
         )
         return
 
-    await interaction.response.defer(ephemeral=False, thinking=True)
-
-    voice_ch = interaction.user.voice.channel
-    target_text_ch = canal_texto or interaction.channel
-    lang_val = idioma.value if idioma is not None else None
-
-    ok, msg, session = await transcriber.start_session(
-        guild=interaction.guild,
-        voice_channel=voice_ch,
-        text_channel=target_text_ch,
-        language=lang_val,
-    )
-
-    if not ok or session is None:
-        await interaction.followup.send(msg)
-        return
-
-    status = transcriber.engine.get_status()
-    embed = discord.Embed(
-        title="🎙️ Transcrição em Tempo Real Ativada",
-        description=(
-            f"Estou ouvindo a call **{voice_ch.name}** e transcrevendo todas as falas em {target_text_ch.mention}.\n"
-            "*(Áudio processado localmente no computador via Whisper — nenhum áudio é enviado para fora.)*"
-        ),
-        color=0x10B981,
-    )
-    embed.add_field(name="🧠 Modelo Local", value=f"`{status['model_name']}`", inline=True)
-    embed.add_field(
-        name="⚡ Motor / Hardware",
-        value=f"`{status['backend']}` • `{str(status['device']).upper()}`",
-        inline=True,
-    )
-    embed.add_field(
-        name="🌐 Idioma",
-        value=f"`{(lang_val or status['language']).upper()}`",
-        inline=True,
-    )
-    embed.set_footer(text=f"Iniciado por {interaction.user.display_name} • Use os botões abaixo ou /transcrever parar")
-
-    view = TranscriberControlView(manager=transcriber, guild_id=interaction.guild.id)
-    await interaction.followup.send(embed=embed, view=view)
-
-    if anunciar and not (interaction.guild.voice_client and interaction.guild.voice_client.is_playing()):
-        asyncio.create_task(
-            falar_no_canal(
-                interaction.guild,
-                voice_ch,
-                "Atenção pessoal, transcrição de voz ativada neste canal.",
-            )
-        )
-
-
-@transcrever_group.command(name="parar", description="Encerra a transcrição de voz ativa neste servidor")
-async def transcrever_parar(interaction: discord.Interaction):
-    await interaction.response.defer(ephemeral=False, thinking=True)
-    ok, msg = await transcriber.stop_session(interaction.guild, disconnect=True)
-    await interaction.followup.send(msg)
-
-
-@transcrever_group.command(name="status", description="Mostra o status do Whisper local e da transcrição ativa")
-async def transcrever_status(interaction: discord.Interaction):
-    if not interaction.guild:
-        await interaction.response.send_message("Este comando só funciona em um servidor.", ephemeral=True)
-        return
-
-    st = transcriber.engine.get_status()
-    session = transcriber.get_session(interaction.guild.id)
-
-    embed = discord.Embed(
-        title="📊 Status da Transcrição (Whisper Local)",
-        color=0x10B981 if session else 0x5865F2,
-    )
-    embed.add_field(name="⚙️ Backend", value=f"`{st['backend']}`", inline=True)
-    embed.add_field(name="🧠 Modelo", value=f"`{st['model_name']}`", inline=True)
-    embed.add_field(
-        name="⚡ Hardware",
-        value=f"`{str(st['device']).upper()}` (`{st['compute_type']}`)",
-        inline=True,
-    )
-    if st.get("server_url"):
-        embed.add_field(name="🌋 Servidor Vulkan", value=f"`{st['server_url']}`", inline=True)
-    else:
-        embed.add_field(
-            name="🚀 CUDA disponível",
-            value="✅ Sim" if st["cuda_available"] else "💻 CPU",
-            inline=True,
-        )
-    embed.add_field(
-        name="⏱ Última latência",
-        value=f"`{st['last_latency_ms']} ms`" if st["last_latency_ms"] else "`N/A`",
-        inline=True,
-    )
-    embed.add_field(
-        name="📝 Total de falas (bot)",
-        value=f"`{st['total_transcriptions']}`",
-        inline=True,
-    )
-
-    if session:
-        embed.add_field(
-            name="🎙️ Sessão Ativa",
-            value=(
-                f"• **Call:** {session.voice_channel.name}\n"
-                f"• **Canal de texto:** <#{getattr(session.text_channel, 'id', 0)}>\n"
-                f"• **Tempo ativo:** `{session.elapsed_str()}`\n"
-                f"• **Falas nesta call:** `{len(session.history)}` ({len(session.speakers_seen)} participante(s))"
-            ),
-            inline=False,
-        )
-    else:
-        embed.add_field(
-            name="🎙️ Sessão Ativa",
-            value="Nenhuma transcrição ativa neste servidor. Use `/transcrever iniciar`!",
-            inline=False,
-        )
-
-    await interaction.response.send_message(embed=embed)
-
-
-@transcrever_group.command(name="exportar", description="Exporta a transcrição atual ou a última call em arquivo .txt")
-async def transcrever_exportar(interaction: discord.Interaction):
-    if not interaction.guild:
-        await interaction.response.send_message("Este comando só funciona em um servidor.", ephemeral=True)
-        return
-
-    await interaction.response.defer(ephemeral=False, thinking=True)
-    exported = transcriber.export_session(interaction.guild.id)
-    if not exported:
-        await interaction.followup.send("Não há nenhuma transcrição registrada neste servidor ainda!")
-        return
-
-    filename, data = exported
-    await interaction.followup.send(
-        content=f"📄 Aqui está o arquivo completo da transcrição (**{filename}**):",
-        file=discord.File(io.BytesIO(data), filename=filename),
-    )
-
-
-@transcrever_group.command(name="resumo", description="Gera um resumo inteligente da call atual ou da última transcrita")
-async def transcrever_resumo(interaction: discord.Interaction):
-    if not interaction.guild:
-        await interaction.response.send_message("Este comando só funciona em um servidor.", ephemeral=True)
-        return
-
-    await interaction.response.defer(ephemeral=False, thinking=True)
-    resumo = await transcriber.summarize_session(interaction.guild.id)
-    if not resumo:
-        await interaction.followup.send("Ainda não há falas transcritas suficientes para resumir!")
-        return
-
-    embed = discord.Embed(
-        title="🧠 Resumo da Call Transcrita",
-        description=resumo[:4000],
-        color=0x00E5FF,
-    )
-    embed.set_footer(text=f"Solicitado por {interaction.user.display_name}")
-    await interaction.followup.send(embed=embed)
-
-
-tree.add_command(transcrever_group)
+    embed = transcriber.build_panel_embed(interaction.guild)
+    view = TranscriberPanelView(manager=transcriber, guild_id=interaction.guild.id)
+    await interaction.response.send_message(embed=embed, view=view)
 
 
 @tree.command(name="voice", description="Faça uma pergunta e ouça a resposta no canal de voz!")

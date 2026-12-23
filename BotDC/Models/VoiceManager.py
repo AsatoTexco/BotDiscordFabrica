@@ -391,7 +391,7 @@ class VoiceManager:
                 return (
                     None,
                     f"🎙️ O bot está transcrevendo a call **{ch_name}** no momento. "
-                    f"Entre nela ou use `/transcrever parar` antes de mover o bot para outro canal.",
+                    f"Entre nela ou abra `/transcrever` e clique em **Parar** antes de mover o bot para outro canal.",
                 )
 
             vc = guild.voice_client
