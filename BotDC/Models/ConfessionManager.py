@@ -1,3 +1,4 @@
+import datetime
 import logging
 import os
 import re
@@ -5,6 +6,13 @@ import time
 from typing import Callable, Optional
 
 import discord
+
+try:
+    from zoneinfo import ZoneInfo
+
+    BRASILIA_TZ: datetime.tzinfo = ZoneInfo("America/Sao_Paulo")
+except Exception:
+    BRASILIA_TZ = datetime.timezone(datetime.timedelta(hours=-3))
 
 log = logging.getLogger("BotDC.ConfessionManager")
 
@@ -187,7 +195,7 @@ class ConfessionManager:
             title=f"🤫 Confissão Anônima #{number}",
             description=quoted[:4000],
             color=color,
-            timestamp=discord.utils.utcnow(),
+            timestamp=datetime.datetime.now(BRASILIA_TZ),
         )
         embed.set_footer(
             text="100% anônimo • Mande no privado do bot, use /confissao ou clique no botão abaixo"

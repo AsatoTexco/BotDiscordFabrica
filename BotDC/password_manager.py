@@ -116,9 +116,9 @@ KEY_METADATA = {
     },
     "WHISPER_MODEL": {
         "label": "Modelo Local do Whisper",
-        "desc": "Tamanho do modelo local (tiny, base, small, medium, large-v3-turbo)",
+        "desc": "Tamanho do modelo local (tiny, base, small, medium, large-v3-turbo — recomendado para PT-BR)",
         "badge": "badge-emerald",
-        "default": "small",
+        "default": "large-v3-turbo",
     },
     "WHISPER_DEVICE": {
         "label": "Dispositivo do Whisper",

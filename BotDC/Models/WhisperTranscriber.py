@@ -70,7 +70,11 @@ _PHANTOM_PHRASES = {
     "applause",
     "you",
     "blank_audio",
+    "conversa informal em portugues do brasil entre amigos no discord",
+    "conversa informal em português do brasil entre amigos no discord",
 }
+
+DEFAULT_PT_PROMPT = "Conversa informal em português do Brasil entre amigos no Discord."
 
 _BRACKET_NOISE_RE = re.compile(r"^\s*[\[\(].*?[\]\)]\s*$")
 _NON_WORD_RE = re.compile(r"[^\w\sáàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÜÇ-]+")
@@ -78,31 +82,64 @@ _SPACES_RE = re.compile(r"\s{2,}")
 
 
 def compute_pcm_rms(pcm_bytes: bytes) -> float:
-    """Calcula a energia RMS (escala int16: 0..32768) de um bloco PCM 16-bit."""
-    usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    """Calcula energia RMS (escala int16: 0..32768) preservando microfones mono de um único canal."""
+    frame_bytes = DISCORD_CHANNELS * DISCORD_SAMPLE_WIDTH
+    usable = len(pcm_bytes) - (len(pcm_bytes) % frame_bytes)
     if usable <= 0:
         return 0.0
-    samples = np.frombuffer(pcm_bytes, dtype=np.int16, count=usable // 2)
-    if samples.size == 0:
+    stereo = np.frombuffer(pcm_bytes, dtype=np.int16, count=usable // 2).reshape(-1, DISCORD_CHANNELS).astype(np.float32)
+    if stereo.size == 0:
         return 0.0
-    return float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
+    left = stereo[:, 0]
+    right = stereo[:, 1]
+    rms_l = float(np.sqrt(np.mean((left - float(np.mean(left))) ** 2)))
+    rms_r = float(np.sqrt(np.mean((right - float(np.mean(right))) ** 2)))
+    return max(rms_l, rms_r)
 
 
 def pcm48k_stereo_to_float16k_mono(pcm_bytes: bytes) -> np.ndarray:
-    """Converte PCM 48 kHz estéreo int16 (Discord) em float32 16 kHz mono [-1.0, 1.0] para o Whisper."""
+    """
+    Converte PCM 48 kHz estéreo int16 (Discord) em float32 16 kHz mono [-1.0, 1.0]:
+    - Detecta microfones de canal único (L ou R mudo) para não cortar o volume pela metade.
+    - Remove DC offset e aplica normalização suave para microfones baixos.
+    - Aplica filtro passa-baixa anti-aliasing + decimação 3:1 e padding de silêncio nas bordas.
+    """
     frame_bytes = DISCORD_CHANNELS * DISCORD_SAMPLE_WIDTH  # 4 bytes por amostra estéreo
     usable = len(pcm_bytes) - (len(pcm_bytes) % frame_bytes)
     if usable <= 0:
         return np.empty(0, dtype=np.float32)
 
-    stereo = np.frombuffer(pcm_bytes, dtype=np.int16, count=usable // 2).reshape(-1, DISCORD_CHANNELS)
-    mono = stereo.mean(axis=1, dtype=np.float32) * (1.0 / 32768.0)
+    stereo = np.frombuffer(pcm_bytes, dtype=np.int16, count=usable // 2).reshape(-1, DISCORD_CHANNELS).astype(np.float32)
+    left = stereo[:, 0]
+    right = stereo[:, 1]
+    rms_l = float(np.sqrt(np.mean(left * left)))
+    rms_r = float(np.sqrt(np.mean(right * right)))
+
+    if rms_l > rms_r * 4.0 and rms_l > 50.0:
+        mono = left * (1.0 / 32768.0)
+    elif rms_r > rms_l * 4.0 and rms_r > 50.0:
+        mono = right * (1.0 / 32768.0)
+    else:
+        mono = ((left + right) * 0.5) * (1.0 / 32768.0)
 
     if mono.size < 3:
         return np.empty(0, dtype=np.float32)
 
+    # Remove DC offset de microfones baratos/interfaces
+    mono = mono - float(np.mean(mono))
+
+    # Normalização suave de ganho (ajuda muito microfones baixos sem amplificar silêncio puro)
+    peak = float(np.max(np.abs(mono)))
+    if 0.008 < peak < 0.70:
+        gain = min(0.85 / peak, 8.0)
+        mono = np.clip(mono * gain, -1.0, 1.0)
+
     filtered = np.convolve(mono, _LOWPASS_KERNEL, mode="same")
-    return np.ascontiguousarray(filtered[::3], dtype=np.float32)
+    audio_16k = filtered[::3].astype(np.float32, copy=False)
+
+    # Padding de 160 ms de silêncio nas bordas ajuda o Whisper a não cortar a 1ª/última sílaba
+    edge_pad = np.zeros(WHISPER_SAMPLE_RATE // 6, dtype=np.float32)
+    return np.ascontiguousarray(np.concatenate([edge_pad, audio_16k, edge_pad]), dtype=np.float32)
 
 
 def float16k_to_wav_bytes(audio_16k: np.ndarray) -> bytes:
@@ -175,10 +212,11 @@ class LocalWhisperEngine:
     def _read_config(self) -> dict:
         backend = os.getenv("WHISPER_BACKEND", "auto").strip().lower() or "auto"
         server_url = os.getenv("WHISPER_SERVER_URL", "").strip().rstrip("/")
-        model_name = os.getenv("WHISPER_MODEL", "small").strip() or "small"
+        model_name = os.getenv("WHISPER_MODEL", "large-v3-turbo").strip() or "large-v3-turbo"
         device = os.getenv("WHISPER_DEVICE", "auto").strip().lower() or "auto"
         compute_type = os.getenv("WHISPER_COMPUTE_TYPE", "auto").strip().lower() or "auto"
         language = os.getenv("WHISPER_LANGUAGE", "pt").strip().lower() or "pt"
+        initial_prompt = os.getenv("WHISPER_INITIAL_PROMPT", "").strip()
         try:
             beam_size = max(1, min(10, int(os.getenv("WHISPER_BEAM_SIZE", "5").strip())))
         except ValueError:
@@ -195,9 +233,17 @@ class LocalWhisperEngine:
             "device": device,
             "compute_type": compute_type,
             "language": language,
+            "initial_prompt": initial_prompt,
             "beam_size": beam_size,
             "cpu_threads": cpu_threads,
         }
+
+    def _resolve_initial_prompt(self, lang: str, custom_prompt: str) -> str:
+        if custom_prompt:
+            return custom_prompt
+        if lang == "pt":
+            return DEFAULT_PT_PROMPT
+        return ""
 
     def _cuda_available(self) -> bool:
         if ctranslate2 is None:
@@ -381,22 +427,27 @@ class LocalWhisperEngine:
         self,
         audio_16k: np.ndarray,
         lang: str,
+        initial_prompt: str = "",
     ) -> Optional[TranscriptionResult]:
         wav_bytes = float16k_to_wav_bytes(audio_16k)
         inference_url = f"{self.active_server_url}/inference"
         whisper_lang = "auto" if lang in ("", "auto") else lang
+
+        form_data = {
+            "language": whisper_lang,
+            "temperature": "0.0",
+            "temperature_inc": "0.2",
+            "response_format": "verbose_json",
+        }
+        if initial_prompt:
+            form_data["prompt"] = initial_prompt
 
         t0 = time.perf_counter()
         with httpx.Client(timeout=45.0) as client:
             resp = client.post(
                 inference_url,
                 files={"file": ("audio.wav", wav_bytes, "audio/wav")},
-                data={
-                    "language": whisper_lang,
-                    "temperature": "0.0",
-                    "temperature_inc": "0.0",
-                    "response_format": "verbose_json",
-                },
+                data=form_data,
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -440,6 +491,7 @@ class LocalWhisperEngine:
         audio_16k: np.ndarray,
         lang: str,
         beam_size: int,
+        initial_prompt: str = "",
     ) -> Optional[TranscriptionResult]:
         whisper_lang = None if lang in ("", "auto") else lang
 
@@ -452,18 +504,19 @@ class LocalWhisperEngine:
                 audio_16k,
                 language=whisper_lang,
                 beam_size=beam_size,
+                initial_prompt=initial_prompt or None,
                 vad_filter=True,
                 vad_parameters={
-                    "threshold": 0.45,
+                    "threshold": 0.42,
                     "min_speech_duration_ms": 200,
-                    "min_silence_duration_ms": 400,
-                    "speech_pad_ms": 200,
+                    "min_silence_duration_ms": 500,
+                    "speech_pad_ms": 250,
                 },
                 condition_on_previous_text=False,
                 no_speech_threshold=0.6,
                 log_prob_threshold=-1.0,
                 compression_ratio_threshold=2.2,
-                temperature=0.0,
+                temperature=[0.0, 0.2],
             )
 
             parts: list[str] = []
@@ -501,11 +554,12 @@ class LocalWhisperEngine:
         self.ensure_loaded()
         cfg = self._read_config()
         lang = (language_override or cfg["language"]).strip().lower()
+        prompt = self._resolve_initial_prompt(lang, cfg["initial_prompt"])
 
         if self.active_backend == "whisper.cpp (Vulkan)" and self.active_server_url:
-            return self._transcribe_via_vulkan_server(audio_16k, lang)
+            return self._transcribe_via_vulkan_server(audio_16k, lang, initial_prompt=prompt)
 
-        return self._transcribe_via_faster_whisper(audio_16k, lang, cfg["beam_size"])
+        return self._transcribe_via_faster_whisper(audio_16k, lang, cfg["beam_size"], initial_prompt=prompt)
 
     def get_status(self) -> dict:
         cfg = self._read_config()

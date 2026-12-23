@@ -90,7 +90,7 @@ PRISAO_CHANNEL_ID=
 | `CONFISSAO_MAX_CHARS` | Limite máximo de caracteres por confissão anônima | `800` |
 | `WHISPER_BACKEND` | Motor de transcrição (`auto`, `vulkan` ou `faster-whisper`) | `auto` |
 | `WHISPER_SERVER_URL` | Endpoint do container `whisper.cpp` Vulkan (automático no Docker Compose) | `http://whisper:8080` (Docker) |
-| `WHISPER_MODEL` | Modelo local (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) | `small` |
+| `WHISPER_MODEL` | Modelo local (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) | `large-v3-turbo` |
 | `WHISPER_DEVICE` | Hardware de inferência (`auto`, `vulkan`, `cuda` ou `cpu`) | `auto` |
 | `WHISPER_COMPUTE_TYPE` | Precisão do `faster-whisper` (`auto`, `float16`, `int8`) | `auto` |
 | `WHISPER_FLASH_ATTN` | Flash Attention no `whisper.cpp` Vulkan (`false` recomendado na AMD RX 580 Polaris) | `false` |

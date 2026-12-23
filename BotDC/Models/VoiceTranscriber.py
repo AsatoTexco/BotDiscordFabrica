@@ -10,6 +10,13 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+try:
+    from zoneinfo import ZoneInfo
+
+    BRASILIA_TZ: datetime.tzinfo = ZoneInfo("America/Sao_Paulo")
+except Exception:
+    BRASILIA_TZ = datetime.timezone(datetime.timedelta(hours=-3))
+
 import discord
 from discord.ext import voice_recv
 
@@ -68,18 +75,18 @@ class TranscriptEntry:
     latency_ms: float = 0.0
 
     def format_txt_line(self) -> str:
-        dt = datetime.datetime.fromtimestamp(self.timestamp).strftime("%H:%M:%S")
+        dt = datetime.datetime.fromtimestamp(self.timestamp, tz=BRASILIA_TZ).strftime("%H:%M:%S")
         return f"[{dt}] {self.display_name}: {self.text}"
 
     def format_discord_line(self) -> str:
-        dt = datetime.datetime.fromtimestamp(self.timestamp).strftime("%H:%M:%S")
+        dt = datetime.datetime.fromtimestamp(self.timestamp, tz=BRASILIA_TZ).strftime("%H:%M:%S")
         safe_name = discord.utils.escape_markdown(self.display_name)
         return f"`[{dt}]` **{safe_name}:** {self.text}"
 
 
 @dataclass
 class _UserAudioState:
-    preroll: deque[bytes] = field(default_factory=lambda: deque(maxlen=10))
+    preroll: deque[bytes] = field(default_factory=lambda: deque(maxlen=20))
     buffer: bytearray = field(default_factory=bytearray)
     speaking: bool = False
     speech_frames: int = 0
@@ -103,11 +110,11 @@ class TranscriptionAudioSink(voice_recv.AudioSink):
         self._on_utterance = on_utterance
         self.ignore_bots = ignore_bots
 
-        self.rms_threshold: float = _env_float("WHISPER_RMS_THRESHOLD", 280.0, 40.0, 5000.0)
-        self.silence_sec: float = _env_int("WHISPER_SILENCE_MS", 750, 250, 4000) / 1000.0
+        self.rms_threshold: float = _env_float("WHISPER_RMS_THRESHOLD", 120.0, 30.0, 5000.0)
+        self.silence_sec: float = _env_int("WHISPER_SILENCE_MS", 1150, 300, 4000) / 1000.0
         self.min_speech_sec: float = _env_int("WHISPER_MIN_SPEECH_MS", 450, 200, 3000) / 1000.0
-        self.max_utterance_sec: float = _env_float("WHISPER_MAX_UTTERANCE_SEC", 18.0, 5.0, 45.0)
-        self.min_active_frames: int = 4  # ~80ms acima do gate de ruído
+        self.max_utterance_sec: float = _env_float("WHISPER_MAX_UTTERANCE_SEC", 24.0, 5.0, 29.0)
+        self.min_active_frames: int = 5  # ~100ms acima do gate de ruído
 
         self._lock = threading.Lock()
         self._users: dict[int, _UserAudioState] = {}
@@ -443,13 +450,14 @@ class TranscriptionSession:
             pass
 
     def build_txt_payload(self) -> tuple[str, bytes]:
-        dt_str = datetime.datetime.fromtimestamp(self.started_at).strftime("%Y-%m-%d_%H-%M")
+        started_brt = datetime.datetime.fromtimestamp(self.started_at, tz=BRASILIA_TZ)
+        dt_str = started_brt.strftime("%Y-%m-%d_%H-%M")
         safe_ch = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in self.voice_channel.name)[:30]
         base_name = f"transcricao_{safe_ch}_{dt_str}"
 
         header = [
             f"Transcrição da call: {self.voice_channel.name} ({self.guild.name})",
-            f"Início: {datetime.datetime.fromtimestamp(self.started_at).strftime('%d/%m/%Y %H:%M:%S')}",
+            f"Início (Brasília): {started_brt.strftime('%d/%m/%Y %H:%M:%S')}",
             f"Duração: {self.elapsed_str()}",
             f"Total de falas: {len(self.history)} | Participantes: {len(self.speakers_seen)}",
             "=" * 60,

@@ -8,10 +8,12 @@ services:
     env_file:
       - .env
     environment:
-      - WHISPER_MODEL=${WHISPER_MODEL:-small}
+      - TZ=America/Sao_Paulo
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3-turbo}
       - WHISPER_DEVICE=${WHISPER_DEVICE:-auto}
       - WHISPER_FLASH_ATTN=${WHISPER_FLASH_ATTN:-false}
       - WHISPER_CPU_THREADS=${WHISPER_CPU_THREADS:-6}
+      - WHISPER_BEAM_SIZE=${WHISPER_BEAM_SIZE:-5}
     devices:
       - /dev/dri:/dev/dri
     volumes:
@@ -35,6 +37,7 @@ services:
     env_file:
       - .env
     environment:
+      - TZ=America/Sao_Paulo
       - WHISPER_BACKEND=${WHISPER_BACKEND:-auto}
       - WHISPER_SERVER_URL=${WHISPER_SERVER_URL:-http://whisper:8080}
     ports:

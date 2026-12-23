@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-RAW_MODEL="${WHISPER_MODEL:-small}"
+RAW_MODEL="${WHISPER_MODEL:-large-v3-turbo}"
 # Aceita tanto "small" quanto "ggml-small.bin"
 MODEL_NAME="${RAW_MODEL#ggml-}"
 MODEL_NAME="${MODEL_NAME%.bin}"
@@ -22,6 +22,7 @@ fi
 DEVICE_PREF="$(echo "${WHISPER_DEVICE:-auto}" | tr '[:upper:]' '[:lower:]')"
 FLASH_ATTN="$(echo "${WHISPER_FLASH_ATTN:-false}" | tr '[:upper:]' '[:lower:]')"
 CPU_THREADS="${WHISPER_CPU_THREADS:-6}"
+BEAM_SIZE="${WHISPER_BEAM_SIZE:-5}"
 PORT="${WHISPER_PORT:-8080}"
 
 EXTRA_ARGS=()
@@ -50,6 +51,21 @@ fi
 
 HELP_TEXT="$(whisper-server --help 2>&1 || true)"
 
+# Habilita beam search (muito mais preciso que greedy em português informal)
+if echo "$HELP_TEXT" | grep -q -- "--beam-size"; then
+    EXTRA_ARGS+=("--beam-size" "$BEAM_SIZE")
+elif echo "$HELP_TEXT" | grep -q -- " -bs "; then
+    EXTRA_ARGS+=("-bs" "$BEAM_SIZE")
+fi
+
+if echo "$HELP_TEXT" | grep -q -- "--no-speech-thold"; then
+    EXTRA_ARGS+=("--no-speech-thold" "0.6")
+fi
+
+if echo "$HELP_TEXT" | grep -q -- "--entropy-thold"; then
+    EXTRA_ARGS+=("--entropy-thold" "2.4")
+fi
+
 if [ "$USE_GPU" = "false" ]; then
     EXTRA_ARGS+=("--no-gpu")
 else
@@ -65,7 +81,7 @@ else
     fi
 fi
 
-echo "🎙️ Iniciando whisper-server (modelo=${MODEL_NAME}, gpu_vulkan=${USE_GPU}, threads=${CPU_THREADS}, porta=${PORT})..."
+echo "🎙️ Iniciando whisper-server (modelo=${MODEL_NAME}, gpu_vulkan=${USE_GPU}, beam=${BEAM_SIZE}, threads=${CPU_THREADS}, porta=${PORT})..."
 exec whisper-server \
     -m "$MODEL_FILE" \
     --host 0.0.0.0 \

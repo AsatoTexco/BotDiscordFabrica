@@ -34,17 +34,21 @@ RUN cmake -B build \
 
 FROM ubuntu:24.04 AS runtime
 
-ENV DEBIAN_FRONTEND=noninteractive
+ENV DEBIAN_FRONTEND=noninteractive \
+    TZ=America/Sao_Paulo
 
-# Driver Mesa Vulkan RADV moderno (Ubuntu 24.04) para AMD RX 580 Polaris + fallback CPU OpenMP
+# Driver Mesa Vulkan RADV moderno (Ubuntu 24.04) para AMD RX 580 Polaris + fallback CPU OpenMP + tzdata (Brasília)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         libvulkan1 \
         mesa-vulkan-drivers \
         vulkan-tools \
         libgomp1 \
+        tzdata \
         curl \
         ca-certificates && \
+    ln -snf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime && \
+    echo "America/Sao_Paulo" > /etc/timezone && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /src/build/bin/whisper-server /usr/local/bin/whisper-server

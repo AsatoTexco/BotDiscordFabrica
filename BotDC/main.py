@@ -1,8 +1,16 @@
 import asyncio
+import datetime
 import os
 import random
 import time
 import urllib.parse
+
+try:
+    from zoneinfo import ZoneInfo
+
+    BRASILIA_TZ: datetime.tzinfo = ZoneInfo("America/Sao_Paulo")
+except Exception:
+    BRASILIA_TZ = datetime.timezone(datetime.timedelta(hours=-3))
 
 import discord
 from discord import app_commands
@@ -933,8 +941,8 @@ async def coletar_dossie_usuario(interaction: discord.Interaction, membro: disco
     else:
         info_call = "Fora de qualquer canal de voz"
 
-    criado_em = membro.created_at.strftime("%d/%m/%Y") if getattr(membro, "created_at", None) else "Desconhecido"
-    entrou_em = membro.joined_at.strftime("%d/%m/%Y") if getattr(membro, "joined_at", None) else "Desconhecido"
+    criado_em = membro.created_at.astimezone(BRASILIA_TZ).strftime("%d/%m/%Y") if getattr(membro, "created_at", None) else "Desconhecido"
+    entrou_em = membro.joined_at.astimezone(BRASILIA_TZ).strftime("%d/%m/%Y") if getattr(membro, "joined_at", None) else "Desconhecido"
     apelido = membro.nick if getattr(membro, "nick", None) else "Sem apelido (usa o nome padrão)"
 
     return {
