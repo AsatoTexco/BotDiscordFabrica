@@ -24,6 +24,12 @@ DEFAULT_KEYS = [
     "GUILD_IDS",
     "STARTUP_CHANNEL_ID",
     "PRISAO_CHANNEL_ID",
+    "WHISPER_BACKEND",
+    "WHISPER_SERVER_URL",
+    "WHISPER_MODEL",
+    "WHISPER_DEVICE",
+    "WHISPER_COMPUTE_TYPE",
+    "WHISPER_LANGUAGE",
 ]
 
 KEY_METADATA = {
@@ -74,6 +80,42 @@ KEY_METADATA = {
         "desc": "ID do canal de voz para onde os membros punidos são movidos (/punish)",
         "badge": "badge-rose",
         "default": "1269379224129634434",
+    },
+    "WHISPER_BACKEND": {
+        "label": "Motor do Whisper Local",
+        "desc": "Backend de transcrição: auto (Vulkan no Docker / faster-whisper local), vulkan ou faster-whisper",
+        "badge": "badge-amber",
+        "default": "auto",
+    },
+    "WHISPER_SERVER_URL": {
+        "label": "URL do Servidor Whisper Vulkan",
+        "desc": "Endereço do container whisper.cpp Vulkan (ex.: http://whisper:8080 no Docker Compose)",
+        "badge": "badge-cyan",
+        "default": "",
+    },
+    "WHISPER_MODEL": {
+        "label": "Modelo Local do Whisper",
+        "desc": "Tamanho do modelo local (tiny, base, small, medium, large-v3-turbo)",
+        "badge": "badge-emerald",
+        "default": "small",
+    },
+    "WHISPER_DEVICE": {
+        "label": "Dispositivo do Whisper",
+        "desc": "Hardware usado para transcrição local (auto, cuda ou cpu)",
+        "badge": "badge-cyan",
+        "default": "auto",
+    },
+    "WHISPER_COMPUTE_TYPE": {
+        "label": "Precisão do Whisper",
+        "desc": "Tipo de cálculo (auto, float16 para GPU, int8 para CPU)",
+        "badge": "badge-violet",
+        "default": "auto",
+    },
+    "WHISPER_LANGUAGE": {
+        "label": "Idioma Padrão da Transcrição",
+        "desc": "Código do idioma padrão para o Whisper (pt, en, es ou auto)",
+        "badge": "badge-indigo",
+        "default": "pt",
     },
 }
 

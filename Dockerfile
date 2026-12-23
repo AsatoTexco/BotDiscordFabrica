@@ -1,11 +1,13 @@
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_DISABLE_SYMLINKS_WARNING=1 \
+    HF_HOME=/app/models_cache
 
-# Instala o FFmpeg necessário para reprodução de áudio e conversão via yt-dlp
+# Instala FFmpeg (áudio/yt-dlp), libopus (decodificação de voz recebida) e libgomp1 (fallback CPU faster-whisper)
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg libffi-dev libnacl-dev && \
+    apt-get install -y --no-install-recommends ffmpeg libopus0 libopus-dev libffi-dev libnacl-dev libgomp1 && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 

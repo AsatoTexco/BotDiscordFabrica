@@ -1,10 +1,18 @@
 # 🤖 BotDC — Bot Multifuncional para Discord
 
-Bot completo para servidores de Discord desenvolvido em Python (`discord.py`), incluindo **player de música do YouTube**, **inteligência artificial para chat e voz (TTS)**, **desafios de maratonas de programação**, **jogos e utilitários de moderação**, além de um **painel web local na porta 8022** para gerenciar todas as chaves e senhas do `.env`.
+Bot completo para servidores de Discord desenvolvido em Python (`discord.py`), incluindo **transcrição de voz em tempo real com Whisper local (Vulkan para AMD RX 580 / NVIDIA no Docker Compose ou CUDA/CPU local)**, **player de música do YouTube**, **inteligência artificial para chat e voz (TTS)**, **desafios de maratonas de programação**, **jogos e utilitários de moderação**, além de um **painel web local na porta 8022** para gerenciar todas as chaves e senhas do `.env`.
 
 ---
 
 ## 🚀 Funcionalidades
+
+### 🎙️ Transcrição de Voz em Tempo Real (Whisper Local)
+* `/transcrever iniciar [canal_texto] [idioma] [anunciar]` — Entra na sua call (com suporte ao protocolo DAVE E2EE do Discord) e transcreve em tempo real tudo o que cada membro fala, identificando o autor.
+* `/transcrever parar` — Encerra a escuta e desconecta o bot (ou mantém o bot conectado caso haja música tocando).
+* `/transcrever status` — Mostra modelo carregado, dispositivo (`CUDA` ou `CPU`), latência e estatísticas da sessão.
+* `/transcrever exportar` — Exporta o histórico completo da call em um arquivo `.txt` com horários.
+* `/transcrever resumo` — Gera um resumo inteligente da call usando IA.
+* **Controles Interativos:** Botões no painel da sessão (⏹ Parar, 📄 Exportar .txt, 🧠 Resumir Call) e encerramento automático caso todos saiam da call.
 
 ### 🎵 Sistema de Música (YouTube)
 * `/play <busca ou link>` — Busca no YouTube, adiciona à fila e toca no canal de voz.
@@ -74,10 +82,22 @@ PRISAO_CHANNEL_ID=
 | `GUILD_IDS` | IDs dos servidores para registrar comandos slash | Opcional |
 | `STARTUP_CHANNEL_ID` | Canal de texto para mensagem de inicialização | Opcional |
 | `PRISAO_CHANNEL_ID` | Canal de voz de detenção do comando `/punish` | Opcional |
+| `WHISPER_BACKEND` | Motor de transcrição (`auto`, `vulkan` ou `faster-whisper`) | `auto` |
+| `WHISPER_SERVER_URL` | Endpoint do container `whisper.cpp` Vulkan (automático no Docker Compose) | `http://whisper:8080` (Docker) |
+| `WHISPER_MODEL` | Modelo local (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) | `small` |
+| `WHISPER_DEVICE` | Hardware de inferência (`auto`, `vulkan`, `cuda` ou `cpu`) | `auto` |
+| `WHISPER_COMPUTE_TYPE` | Precisão do `faster-whisper` (`auto`, `float16`, `int8`) | `auto` |
+| `WHISPER_FLASH_ATTN` | Flash Attention no `whisper.cpp` Vulkan (`false` recomendado na AMD RX 580 Polaris) | `false` |
+| `WHISPER_CPU_THREADS` | Núcleos de CPU usados se rodar sem GPU | `6` |
+| `WHISPER_LANGUAGE` | Idioma padrão da transcrição (`pt`, `en`, `es`, `auto`) | `pt` |
 
 ---
 
-## 🐳 Como Executar com Docker (Recomendado)
+## 🐳 Como Executar com Docker (Recomendado — Ubuntu Server + GPU AMD/Vulkan ou CPU)
+
+O `docker-compose.yml` sobe **dois serviços**:
+* **`whisper` (`Dockerfile.whisper`)**: compila o `whisper.cpp` com **Vulkan + Mesa RADV** (Ubuntu 24.04), mapeia `/dev/dri` para acelerar na GPU (ex.: **AMD RX 580 2048SP 8 GB** no Ubuntu Server 22.04) e faz fallback automático para CPU AVX2 caso não exista GPU física. O modelo GGML (`ggml-small.bin`, etc.) é baixado automaticamente para `./models_cache` no primeiro boot.
+* **`bot` (`Dockerfile`)**: o bot Discord conectado ao serviço `http://whisper:8080`.
 
 ### 1. Configure as variáveis
 Copie o exemplo para criar seu `.env`:
@@ -89,13 +109,18 @@ cp .env.example .env
 ```bash
 docker compose up -d --build
 ```
+*(No primeiro build, o `Dockerfile.whisper` compila o `whisper.cpp` com Vulkan e baixa o modelo escolhido em `./models_cache`.)*
 
 ### 3. Gerenciamento
-* Ver logs em tempo real:
+* Verificar se a GPU Vulkan foi detectada nos logs do servidor Whisper:
   ```bash
-  docker compose logs -f
+  docker compose logs -f whisper
   ```
-* Parar o bot:
+* Ver logs do bot em tempo real:
+  ```bash
+  docker compose logs -f bot
+  ```
+* Parar os containers:
   ```bash
   docker compose down
   ```
@@ -133,8 +158,10 @@ O bot estará online no Discord e o painel de senhas acessível em `http://local
 
 ```text
 ├── .env.example              # Modelo das variáveis de ambiente
-├── docker-compose.yml        # Orquestração do container e portas
-├── Dockerfile                # Imagem base com Python 3.11 e FFmpeg
+├── docker-compose.yml        # Orquestração dos containers (bot + whisper Vulkan)
+├── Dockerfile                # Imagem do bot (Python 3.11, FFmpeg, libopus)
+├── Dockerfile.whisper        # Imagem do whisper.cpp compilado com Vulkan (Mesa RADV / CPU)
+├── whisper-entrypoint.sh     # Auto-download do modelo GGML e detecção de GPU Vulkan
 ├── requirements.txt          # Dependências do projeto
 ├── readme.md                 # Documentação do projeto
 └── BotDC/
@@ -145,16 +172,20 @@ O bot estará online no Discord e o painel de senhas acessível em `http://local
     ├── exs.json              # Banco de questões de maratona locais
     ├── text_to_speech.py     # Conversão de texto para áudio (gTTS)
     ├── Models/
-    │   ├── Dj.py             # Gerenciamento de conexões de voz e fila de música
-    │   ├── PlayList.py       # Estrutura de dados da playlist
-    │   └── Embedders.py      # Estilização visual dos embeds e botões
-    └── voices/               # Efeitos sonoros e áudios temporários
+    │   ├── VoiceManager.py       # Gerenciador unificado de voz + recepção DAVE (E2EE)
+    │   ├── WhisperTranscriber.py # Motor local faster-whisper (GPU CUDA / fallback CPU)
+    │   ├── VoiceTranscriber.py   # Sink por usuário, VAD/silêncio, loteamento e exportação
+    │   ├── Dj.py                 # Gerenciamento de fila de música do YouTube
+    │   ├── PlayList.py           # Estrutura de dados da playlist
+    │   └── Embedders.py          # Estilização visual dos embeds e botões
+    └── voices/                   # Efeitos sonoros e áudios temporários
 ```
 
 ---
 
 ## 📦 Principais Tecnologias
-* [discord.py](https://discordpy.readthedocs.io/) — Biblioteca para desenvolvimento de bots Discord.
+* [discord.py](https://discordpy.readthedocs.io/) + `discord-ext-voice-recv` + `davey` — Bot Discord com envio e recepção de voz compatível com DAVE E2EE.
+* [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (Vulkan / Mesa RADV) + [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CUDA / CPU) — Transcrição de voz local híbrida.
 * [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Extração e download de áudios do YouTube.
 * [FFmpeg](https://ffmpeg.org/) — Processamento e streaming de áudio em tempo real.
 * [gTTS](https://pypi.org/project/gTTS/) — Síntese de voz (Text-to-Speech).

@@ -17,6 +17,7 @@ env/
 
 # Arquivos gerados em execução
 BotDC/musics/
+models_cache/
 output_audio.mp3
 BotDC/voices/output_audio.mp3
 *.zip

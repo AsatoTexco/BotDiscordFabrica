@@ -6,6 +6,7 @@ import yt_dlp
 
 from .PlayList import PlayList
 from .Embedders import embed_music, generateViewMusic, previewMusic, embedListaMusics
+from .VoiceManager import VoiceManager
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUSICS_DIR = os.path.join(BASE_DIR, "musics")
@@ -46,12 +47,13 @@ def _format_date(upload_date: str) -> str:
 
 
 class Dj:
-    def __init__(self, bot) -> None:
+    def __init__(self, bot, voice_manager: VoiceManager | None = None) -> None:
         self.serversData: dict[int, PlayList] = {}
         self.statusServers: dict[int, dict] = {}
         self.activeFiles: dict[int, str] = {}
         self.playbackTokens: dict[int, str] = {}
         self.bot = bot
+        self.voice_manager = voice_manager
 
     async def _reply(self, interaction: discord.Interaction, content: str = None, embed: discord.Embed = None, view: discord.ui.View = None):
         kwargs = {}
@@ -176,6 +178,18 @@ class Dj:
 
         self._sync_voice_state(interaction)
 
+        if self.voice_manager is not None and interaction.guild:
+            tx_ch_id = self.voice_manager.get_transcribing_channel_id(interaction.guild.id)
+            if tx_ch_id is not None and tx_ch_id != interaction.user.voice.channel.id:
+                ch_obj = interaction.guild.get_channel(tx_ch_id)
+                ch_name = ch_obj.name if ch_obj else str(tx_ch_id)
+                await self._reply(
+                    interaction,
+                    f"🎙️ Estou transcrevendo a call **{ch_name}** no momento. "
+                    f"Entre nessa call para tocar música junto ou use `/transcrever parar` primeiro.",
+                )
+                return
+
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=False, thinking=True)
 
@@ -206,12 +220,23 @@ class Dj:
                 await interaction.channel.send("Não foi possível reproduzir a música solicitada 😢")
 
     async def connectToVoice(self, interaction: discord.Interaction):
-        if not interaction.user.voice or not interaction.user.voice.channel:
+        if not interaction.user.voice or not interaction.user.voice.channel or not interaction.guild:
             return None
 
         channelUser = interaction.user.voice.channel
-        vc = interaction.guild.voice_client if interaction.guild else None
+        if self.voice_manager is not None:
+            vc, err = await self.voice_manager.ensure_connected(
+                interaction.guild,
+                channelUser,
+                for_transcription=False,
+                allow_move_while_transcribing=False,
+            )
+            if err:
+                print(f"Aviso de voz (Dj): {err}")
+                return None
+            return vc
 
+        vc = interaction.guild.voice_client
         if vc is not None:
             if vc.is_connected():
                 if vc.channel.id != channelUser.id:
@@ -323,7 +348,12 @@ class Dj:
         self.playbackTokens[guild_id] = token
 
         if voice_channel.is_playing() or voice_channel.is_paused():
-            voice_channel.stop()
+            if self.voice_manager is not None:
+                self.voice_manager.stop_playback(voice_channel)
+            elif hasattr(voice_channel, "stop_playing"):
+                voice_channel.stop_playing()
+            else:
+                voice_channel.stop()
 
         self._cleanup_file(guild_id)
         self.activeFiles[guild_id] = mp3_path
@@ -347,6 +377,18 @@ class Dj:
         return True
 
     async def listarFilaMusica(self, interaction: discord.Interaction):
+        if self.voice_manager is not None and interaction.guild:
+            tx_ch_id = self.voice_manager.get_transcribing_channel_id(interaction.guild.id)
+            if tx_ch_id is not None and tx_ch_id != interaction.user.voice.channel.id:
+                ch_obj = interaction.guild.get_channel(tx_ch_id)
+                ch_name = ch_obj.name if ch_obj else str(tx_ch_id)
+                await self._reply(
+                    interaction,
+                    f"🎙️ Estou transcrevendo a call **{ch_name}** no momento. "
+                    f"Entre nessa call para tocar música junto ou use `/transcrever parar` primeiro.",
+                )
+                return
+
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=False, thinking=True)
 
@@ -366,12 +408,29 @@ class Dj:
         try:
             vc = interaction.guild.voice_client if interaction.guild else None
             if vc is not None:
-                if vc.is_playing() or vc.is_paused():
+                if self.voice_manager is not None:
+                    self.voice_manager.stop_playback(vc)
+                elif hasattr(vc, "stop_playing"):
+                    vc.stop_playing()
+                elif vc.is_playing() or vc.is_paused():
                     vc.stop()
+
                 self.resetMusicsServer(interaction.guild_id)
-                await vc.disconnect()
+
+                if self.voice_manager is not None and interaction.guild:
+                    disconnected = await self.voice_manager.disconnect_if_idle(interaction.guild, force=False)
+                else:
+                    await vc.disconnect()
+                    disconnected = True
+
                 if not after_played:
-                    await self._reply(interaction, "⏹ Desconectado do canal de voz.")
+                    if disconnected:
+                        await self._reply(interaction, "⏹ Desconectado do canal de voz.")
+                    else:
+                        await self._reply(
+                            interaction,
+                            "⏹ Música parada e fila limpa! *(Mantive o bot na call porque a transcrição está ativa 🎙️)*",
+                        )
             else:
                 self.resetMusicsServer(interaction.guild_id)
                 if not after_played:

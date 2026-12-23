@@ -1,0 +1,60 @@
+FROM ubuntu:24.04 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        git \
+        ca-certificates \
+        build-essential \
+        cmake \
+        pkg-config \
+        libvulkan-dev \
+        glslc \
+        libshaderc-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git .
+
+# Compila whisper-server estático com suporte Vulkan + AVX2/FMA/F16C (Xeon Haswell E5-2620 v3 e CPUs modernas)
+RUN cmake -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_VULKAN=1 \
+        -DGGML_NATIVE=OFF \
+        -DGGML_AVX2=ON \
+        -DGGML_FMA=ON \
+        -DGGML_F16C=ON \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DWHISPER_BUILD_SERVER=ON \
+        -DWHISPER_BUILD_EXAMPLES=ON \
+        -DWHISPER_BUILD_TESTS=OFF && \
+    cmake --build build --target whisper-server -j"$(nproc)"
+
+
+FROM ubuntu:24.04 AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Driver Mesa Vulkan RADV moderno (Ubuntu 24.04) para AMD RX 580 Polaris + fallback CPU OpenMP
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        libvulkan1 \
+        mesa-vulkan-drivers \
+        vulkan-tools \
+        libgomp1 \
+        curl \
+        ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /src/build/bin/whisper-server /usr/local/bin/whisper-server
+COPY whisper-entrypoint.sh /usr/local/bin/whisper-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/whisper-entrypoint.sh && \
+    chmod +x /usr/local/bin/whisper-entrypoint.sh
+
+RUN mkdir -p /models
+VOLUME ["/models"]
+
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/local/bin/whisper-entrypoint.sh"]
